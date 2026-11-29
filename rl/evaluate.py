@@ -45,6 +45,10 @@ def main():
     ap.add_argument("--anchor", type=float, default=0.0)
     ap.add_argument("--rebalance-every", type=int, default=1)
     ap.add_argument("--top-k", type=int, default=0)
+    ap.add_argument("--contra", type=float, default=0.0)
+    ap.add_argument("--contra-days", type=int, default=5)
+    ap.add_argument("--periods", action="store_true", help="리밸런스 구간별 수익률 표 출력")
+    ap.add_argument("--periods-csv", default=None, help="리밸런스 구간별 수익률 CSV 저장 경로(--periods와 함께)")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -86,7 +90,8 @@ def main():
             policies[f"시총상위{a.top_k} 동일비중 {k}일리밸"] = lambda o, i: logit(capk(i))
     penv = PortfolioEnv(data, cost_bps=a.cost_bps, episode_len=None, random_start=False,
                         turnover_penalty=a.turnover_penalty, smooth=a.smooth, anchor_scale=a.anchor, mask_feats=a.mask_feats,
-                             dd_limit=a.dd_limit, dd_mult=a.dd_mult, rebalance_every=k, top_k=a.top_k)
+                             dd_limit=a.dd_limit, dd_mult=a.dd_mult, rebalance_every=k, top_k=a.top_k,
+                             contra=a.contra, contra_days=a.contra_days)
     if os.path.exists(a.model):
         from stable_baselines3 import PPO
         m = PPO.load(a.model)
@@ -97,10 +102,45 @@ def main():
 
     print(f"구간 {str(data.dates[0])[:10]} ~ {str(data.dates[-1])[:10]}, T={len(data.dates)}, N={N}, cost={a.cost_bps}bps")
     print(f"{'정책':<16}{'누적수익':>10}{'연환산':>10}{'연변동성':>10}{'샤프':>8}{'MDD':>10}{'일턴오버':>10}")
+    paths = {}
     for name, pol in policies.items():
-        c, an, v, s, d, t = metrics(*run(envs.get(name, env), pol))
+        vals, tos = run(envs.get(name, env), pol)
+        paths[name] = vals
+        c, an, v, s, d, t = metrics(vals, tos)
         print(f"{name:<14}{c:>10.2%}{an:>10.2%}{v:>10.2%}{s:>8.2f}{d:>10.2%}{t:>10.4f}")
     spy_row(data, a.market)
+    if a.periods and k > 1:
+        period_table(data, paths, k, a.market, a.periods_csv)
+
+
+def period_table(data, paths, k, market=None, csv_path=None):
+    """리밸런스 주기(k거래일)마다 끊은 구간별 수익률. vals[d]는 날짜 인덱스 10+d(window) 시점 가치."""
+    import pandas as pd
+    mp = market or "rl/data/market.parquet"
+    spy = pd.read_parquet(mp).spy.reindex(pd.DatetimeIndex(data.dates)).ffill().values[10:len(data.dates) - 1]
+    cols = {n: v for n, v in paths.items() if n not in ("전액 현금", "동일비중 일일리밸", "동일비중 B&H")}
+    cols["코스피" if "kr_" in str(mp) else "SPY"] = spy / spy[0]
+    L = min(len(v) for v in cols.values())
+    rows = []
+    for s in range(0, L - 1, k):
+        e = min(s + k, L - 1)
+        rows.append({"시작": str(data.dates[10 + s])[:10], "끝": str(data.dates[10 + e])[:10],
+                     **{n: v[e] / v[s] - 1 for n, v in cols.items()}})
+    df = pd.DataFrame(rows)
+    names = list(cols)
+    short = {n: n.replace(f" {k}일리밸", "").replace("동일비중", "EW") for n in names}
+    print(f"\n[리밸런스 구간별 수익률 -- {k}거래일마다, {len(df)}구간]")
+    print(f"{'시작':<11}{'끝':<11}" + "".join(f"{short[n]:>14}" for n in names))
+    for _, r in df.iterrows():
+        print(f"{r['시작']:<11}{r['끝']:<11}" + "".join(f"{r[n]:>14.2%}" for n in names))
+    if "PPO" in cols:
+        print("\n[PPO 구간 승률] " + ", ".join(
+            f"vs {short[n]} {int((df['PPO'] > df[n]).sum())}/{len(df)}" for n in names if n != "PPO"))
+        print("[구간 수익률 평균/최저/최고] " + ", ".join(
+            f"{short[n]} {df[n].mean():.2%}/{df[n].min():.2%}/{df[n].max():.2%}" for n in names))
+    if csv_path:
+        df.to_csv(csv_path, index=False, encoding="utf-8-sig")
+        print(f"저장 {csv_path}")
 
 def spy_row(data, market=None):
     import pandas as pd

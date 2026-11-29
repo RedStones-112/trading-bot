@@ -28,6 +28,10 @@ def main():
     ap.add_argument("--rebalance-every", type=int, default=1, help="리밸런스 주기(거래일), 월 1회 = 21")
     ap.add_argument("--policy", choices=["mlp", "shared"], default="mlp")
     ap.add_argument("--top-k", type=int, default=0, help="점수 상위 K종목만 보유(0 = 전 종목 softmax)")
+    ap.add_argument("--dd-penalty", type=float, default=0.0, help="낙폭 증가분 x (1+기회비용) 벌점 계수")
+    ap.add_argument("--opp-ann", type=float, default=0.0, help="잃은 돈의 기회비용 계산용 연 기대수익(예 0.08)")
+    ap.add_argument("--contra", type=float, default=0.0, help="역추세: 최근 수익률 r만큼 로짓 -contra*r")
+    ap.add_argument("--contra-days", type=int, default=5)
     a = ap.parse_args()
 
     train = (load(a.data or PATH0, ext=a.ext, market=a.market)).split(a.train_start, a.train_end or None)
@@ -36,7 +40,9 @@ def main():
         def f():
             e = PortfolioEnv(train, random_start=True, episode_len=252, cost_bps=a.cost_bps,
                              turnover_penalty=a.turnover_penalty, smooth=a.smooth, anchor_scale=a.anchor, mask_feats=a.mask_feats,
-                             dd_limit=a.dd_limit, dd_mult=a.dd_mult, rebalance_every=a.rebalance_every, top_k=a.top_k)
+                             dd_limit=a.dd_limit, dd_mult=a.dd_mult, rebalance_every=a.rebalance_every, top_k=a.top_k,
+                             dd_penalty=a.dd_penalty, opp_ann=a.opp_ann,
+                             contra=a.contra, contra_days=a.contra_days)
             e.reset(seed=a.seed + i)
             return Monitor(e)
         return f

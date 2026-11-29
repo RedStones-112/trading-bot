@@ -15,11 +15,27 @@ def topk_mask(logits, k):
         s[np.argpartition(-s, k)[k:]] = -1e9
     return a
 
+
+def contra_tilt(logits, recent_rets, contra):
+    """recent_rets [d,N] 일수익률로 d일 누적수익 r을 구해 종목 로짓에 -contra*r(현금 제외). 운영(kr_rl)과 공유."""
+    a = np.array(logits, np.float64, copy=True)
+    r = np.prod(1 + np.asarray(recent_rets, np.float64), axis=0) - 1
+    a[:-1] -= contra * np.clip(r, -0.5, 0.5)
+    return a
+
 class PortfolioEnv(gym.Env):
     def __init__(self, data, window=10, cost_bps=5.0, episode_len=None, random_start=False,
                  turnover_penalty=0.0, smooth=0.0, anchor_scale=0.0, mask_feats=False,
-                 dd_limit=0.0, dd_mult=4.0, rebalance_every=1, top_k=0):
+                 dd_limit=0.0, dd_mult=4.0, rebalance_every=1, top_k=0, dd_penalty=0.0, opp_ann=0.0,
+                 contra=0.0, contra_days=5):
         self.top_k = int(top_k)  # 0이면 전 종목 softmax(기존), K>0이면 상위 K종목만 보유
+        # 역추세 조정(2026-11-25): 최근 contra_days일 수익률 r만큼 로짓에 -contra*r -> 떨어진 종목 비중 확대,
+        # 오른 종목 축소(예 contra 5: 10% 하락 x1.65, 10% 상승 x0.61). smooth와 함께 쓰면 하락 시 분할매수/상승 시 분할매도.
+        self.contra, self.contra_days = contra, max(1, int(contra_days))
+        # 보상 셰이핑(2026-11-25): 잃은 돈(거래비용, 고점 대비 낙폭 증가분)은 그 돈이 에피소드 남은 기간 동안
+        # 벌었을 기대수익 g = (1+opp_ann)^(남은일수/252)-1 까지 잃은 것으로 보고 추가 벌점.
+        # dd_penalty: 낙폭 증가분 x (1+g)에 곱하는 계수, opp_ann: 연 기대수익(0이면 기회비용 항 끔).
+        self.dd_penalty, self.opp_ann = dd_penalty, opp_ann
         self.k = max(1, int(rebalance_every))  # 한 step = k거래일(첫날만 리밸런스, 나머지는 보유하며 drift)
         self.mask_feats = mask_feats
         self.dd_limit, self.dd_mult = dd_limit, dd_mult  # 낙폭 제어 오버레이(rl/ddctl.py), 0이면 끔
@@ -68,12 +84,14 @@ class PortfolioEnv(gym.Env):
             a = a.copy(); a[:-1][~self.d.elig[self.t]] = -1e9
         if self.top_k:  # 집중 투자: 점수 상위 K종목만 남기고(현금은 항상 후보) 그 안에서 softmax
             a = topk_mask(a, self.top_k)
+        if self.contra > 0:
+            a = contra_tilt(a, self.d.rets[max(0, self.t - self.contra_days + 1):self.t + 1], self.contra)
         e = np.exp(a - a.max()); nw = (e / e.sum()).astype(np.float32)
         if self.smooth > 0:
             nw = (self.smooth * self.w + (1 - self.smooth) * nw).astype(np.float32)
         nw = ddctl.apply(nw, self.value, self.peak, self.dd_limit, self.dd_mult).astype(np.float32)
         turnover = np.abs(nw - self.w).sum()
-        v0, path, w = self.value, [], nw
+        v0, peak0, path, w = self.value, self.peak, [], nw
         for j in range(self.k):
             r = self.d.rets[self.t + 1]
             gross = float(w[:-1] @ r)
@@ -88,4 +106,11 @@ class PortfolioEnv(gym.Env):
                 break
         self.w = w
         done = self.t >= self.end
-        return self._obs(), float(np.log(self.value / v0)) - self.tp * float(turnover), done, False,             {"value": self.value, "turnover": float(turnover), "path": path}
+        reward = float(np.log(self.value / v0)) - self.tp * float(turnover)
+        g = (1 + self.opp_ann) ** (max(self.end - self.t, 0) / 252) - 1 if self.opp_ann > 0 else 0.0
+        reward -= self.cost * float(turnover) * g  # 거래비용으로 나간 돈의 기대수익
+        if self.dd_penalty > 0:  # 고점 대비 낙폭이 이번 step에 늘어난 만큼(회복 중엔 0) + 그 돈의 기대수익
+            dd_inc = max(0.0, (1 - self.value / self.peak) - (1 - v0 / peak0))
+            reward -= self.dd_penalty * dd_inc * (1 + g)
+        return self._obs(), reward, done, False, \
+            {"value": self.value, "turnover": float(turnover), "path": path}

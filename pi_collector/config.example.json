@@ -1,0 +1,15 @@
+{
+  "appkey": "여기에 KIS 앱키",
+  "appsecret": "여기에 KIS 앱시크릿",
+  "mode": "paper",
+  "gap_sec": 1.0,
+  "top_n": 500,
+  "data_dir": "",
+  "book_slots": {"0850": "0859", "1000": "1045", "1100": "1145", "1300": "1345", "1400": "1445", "1510": "1519", "1521": "1529"},
+  "after_close_at": "1540",
+  "yield_windows": [["0900", "0930"], ["1519", "1521"]],
+  "nice": 15,
+  "push_dir": "/mnt/pc/pi_data",
+  "push_cmd": "",
+  "keep_days": 14
+}
