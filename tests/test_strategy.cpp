@@ -4,6 +4,7 @@
 #include "../src/event_calendar.hpp"
 #include "../src/ml_model.hpp"
 #include "../src/bar_cache.hpp"
+#include "../src/rl_alloc.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -314,6 +315,23 @@ int main() {
 
         std::vector<DailyBar> withBlankDate = {bar("", 1.0), bar("20260101", 100.0)};
         assert(mergeBars(withBlankDate, {}).size() == 1); // blank-date bar dropped
+    }
+
+    // rlWholeShares (rl 모드 목표비중 -> 정수주): 내림만 하면 비싼 종목 0주, cap/fill로 채움.
+    {
+        std::map<std::string, double> w = {{"A", 0.25}, {"B", 0.25}, {"C", 0.25}, {"D", 0.25}};
+        std::map<std::string, double> p = {{"A", 100}, {"B", 400}, {"C", 600}, {"D", 2000}};
+        auto f = rlWholeShares(w, p, 1000, 1.0, false); // 목표 250씩
+        assert(f["A"] == 2 && f["B"] == 0 && f["C"] == 0 && f["D"] == 0);
+        auto c = rlWholeShares(w, p, 1000, 2.0, false); // B(400<=500) 1주, A 3주째(300<=500)
+        assert(c["A"] == 3 && c["B"] == 1 && c["C"] == 0 && c["D"] == 0);
+        auto g = rlWholeShares(w, p, 1000, 2.0, true);  // 잔액 재배분, 예산 초과 없음
+        assert(g["C"] == 0 && g["D"] == 0);
+        double used = g["A"] * 100 + g["B"] * 400;
+        assert(used <= 1000 && 1000 - used < 100);
+        auto m = rlWholeShares(w, {{"A", 100}}, 1000, 2.0, true); // 시세 없는 종목 몫은 현금으로 남김
+        assert(m.size() == 1 && m["A"] * 100 <= 250);
+        assert(rlWholeShares({}, p, 1000, 2.0, true).empty());
     }
 
     std::cout << "all tests passed\n";

@@ -135,6 +135,10 @@
   // 100종목 분산이라 1천만원 계좌면 종목당 ~10만원 -- 이 값이 그보다 크면 아무것도 안 삼
   "rl_min_trade_krw": 30000,
   "rl_min_trade_frac": 0.25,
+  // 목표비중 -> 정수주 변환: 1주 가격이 목표금액의 rl_alloc_cap배 이하면 비싼 종목도 1주 담고(1 = 내림만),
+  // rl_alloc_fill이면 남는 현금을 담긴 종목에 고르게 재배분(rl/whole_share.py에서 추적오차 최소로 선택).
+  "rl_alloc_cap": 2.0,
+  "rl_alloc_fill": true,
   // 장마감 보고 시각(자정부터 분, 920 = 15:20)
   "rl_report_minute": 920
 }

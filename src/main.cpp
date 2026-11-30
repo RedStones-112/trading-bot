@@ -4,6 +4,7 @@
 #include "ml_model.hpp"
 #include "mock_broker.hpp"
 #include "news_crawler.hpp"
+#include "rl_alloc.hpp"
 #include "sim_broker.hpp"
 #include "stock_tags.hpp"
 #include "strategy.hpp"
@@ -509,6 +510,8 @@ int main() {
     double rlCashReserve = cfg.value("rl_cash_reserve", 0.02);      // 시장가 매수 증거금/수수료 여유
     double rlMinTradeKrw = cfg.value("rl_min_trade_krw", 200000.0); // 이보다 작은 조정은 생략(회전율 비용)
     double rlMinTradeFrac = cfg.value("rl_min_trade_frac", 0.25);   // 보유/목표의 이 비율 미만 조정도 생략
+    double rlAllocCap = cfg.value("rl_alloc_cap", 2.0);            // 1주가 목표금액의 이 배수 이하면 비싼 종목도 1주 담음(1 = 내림만)
+    bool rlAllocFill = cfg.value("rl_alloc_fill", true);           // 남는 현금을 담긴 종목에 고르게 1주씩 재배분
     int rlReportMinute = cfg.value("rl_report_minute", 15 * 60 + 20);
     // rl 모드 오류 카톡 알림(하루 1회, rl_alert_date.txt로 중복 방지) -- 모의투자 기간/앱키 만료처럼
     // 사람이 조치해야 하는 계좌/API 오류를 바로 알기 위함(2026-11-13 계좌 만료로 봇이 며칠 실패한 사례).
@@ -1022,8 +1025,8 @@ int main() {
         for (auto& [c, p] : held) codes.insert(c);
         for (auto& [c, x] : w) codes.insert(c);
         double investable = equity * (1 - rlCashReserve);
+        std::map<std::string, double> quote;
         for (auto& c : codes) {
-            int cur = held.count(c) ? held[c].qty : 0;
             double price = 0;
             if (px.count(c)) price = px[c];
             else {
@@ -1032,8 +1035,16 @@ int main() {
                 }
                 std::this_thread::sleep_for(apiPause);
             }
-            if (price <= 0) continue;
-            int tgt = w.count(c) ? (int)std::floor(w[c] * investable / price) : 0;
+            if (price > 0) quote[c] = price;
+        }
+        auto shares = rlWholeShares(w, quote, investable, rlAllocCap, rlAllocFill);
+        double planned = 0;
+        for (auto& [c, q] : shares) planned += q * quote[c];
+        log("[RL] 정수주 배분: 목표 투자비중 " + pct(planned / equity) + ", 시세 " + std::to_string(quote.size()) + "/" +
+            std::to_string(codes.size()) + "종목");
+        for (auto& [c, price] : quote) {
+            int cur = held.count(c) ? held[c].qty : 0;
+            int tgt = shares.count(c) ? shares[c] : 0;
             int delta = tgt - cur;
             if (delta == 0) continue;
             double dv = std::abs(delta) * price;

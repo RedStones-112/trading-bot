@@ -1,9 +1,9 @@
 """호가 잔량·체결강도 실시간 수집(과거치 조회 불가라 앞으로 모음). 조회 전용, 주문 없음.
 python -m rl.collect_orderbook          -- 장중(09:00~15:30) 1분마다 수집, 끝나면 투자자별 순매수 저장 후 종료
 python -m rl.collect_orderbook --once   -- 한 바퀴만(시간 무관, 점검용)
-넓은 수집(2026-11-29 추가): 10:00, 14:00, 15:10, 15:21에 시총 상위 300 전 종목 호가 1회(YYYYMMDD_wide.csv) --
-일봉 기반 스프레드 추정(rl/slip.py) 검증 + 15:10 중간가 대비 종가(마감 동시호가) 차이 + 동시호가 중 예상체결가/량 측정용.
-15:10 회차는 15:16에 끊어 15:17 night_paper 조회와 겹치지 않게 함. 분석: python -m rl.check_auction.
+넓은 수집(2026-11-29 추가): 10:00, 14:00, 15:04, 15:21에 시총 상위 300 전 종목 호가 1회(YYYYMMDD_wide.csv) --
+일봉 기반 스프레드 추정(rl/slip.py) 검증 + 15:04 중간가 대비 종가(마감 동시호가) 차이 + 동시호가 중 예상체결가/량 측정용.
+15:04 회차는 15:16에 끊어 15:17 night_paper 조회와 겹치지 않게 함(11-30은 15:10 시작이라 133/300에서 끊겨 12-01부터 15:04로 당김). 분석: python -m rl.check_auction.
 저장: rl/data/orderbook/YYYYMMDD.csv, YYYYMMDD_wide.csv, investor.csv"""
 import argparse, csv, datetime as dt, os, sys, time
 from rl.collect_minute import KIS
@@ -41,9 +41,9 @@ def sweep(k, path):
     return ok
 
 
-WIDE_AT = ("1000", "1400", "1510", "1521")  # 1521 = 마감 동시호가 중(예상체결가/량 = 내 주문이 끼어들 경매의 크기)
+WIDE_AT = ("1000", "1400", "1504", "1521")  # 1521 = 마감 동시호가 중(예상체결가/량 = 내 주문이 끼어들 경매의 크기)
 WIDE_HEAD = ["time", "slot", "code"] + BOOK + ["expected", "expected_qty"]
-WIDE_STOP = {"1510": "1516", "1521": "1529"}  # 1510: night_paper 15:17 조회에 한도 양보, 1521: 장 마감 전 종료
+WIDE_STOP = {"1504": "1516", "1521": "1529"}  # 1504: night_paper 15:17 조회에 한도 양보, 1521: 장 마감 전 종료
 
 
 def universe(n=300):
