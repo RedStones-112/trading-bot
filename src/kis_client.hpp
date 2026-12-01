@@ -22,6 +22,7 @@ public:
     std::vector<DailyBar> getDailyBars(const std::string& code, int count) override;
 
     double getBuyableCash() override;
+    double getAccountCash() override;
     std::vector<HeldStock> getHoldings() override;
     std::vector<PendingOrder> getPendingOrders() override;
     void cancelOrder(const std::string& odno) override;

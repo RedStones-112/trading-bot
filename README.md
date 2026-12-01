@@ -254,7 +254,7 @@ libcurl 등 외부 의존성 없음. JSON은 nlohmann/json 헤더 하나만 vend
 |---|---|---|
 | `mode` | `mock`\|`sim`\|`paper`\|`live` (위 "실행 모드" 표 참고) | "mock" |
 | `strategy_mode` | `scan`(기본값, 자동 종목 발굴) \| `focus`(지정 종목만 관찰, 위 "투자 방식" 참고) | "scan" |
-| `initial_cash` | `mock`/`sim`은 가상 현금 시드값으로 씀 (`paper`/`live`는 실제 KIS 잔고를 조회하므로 매매에는 무시됨). 모드와 무관하게 `holdings.txt`의 누적 수익률 계산 기준값으로도 쓰이므로, `paper`/`live`에서 정확한 수익률을 보려면 실제 계좌의 시작 예치금으로 맞춰둘 것 | 10000000.0 |
+| `initial_cash` | `mock`/`sim`은 가상 현금 시드값으로 씀 (`paper`/`live`는 실제 KIS 잔고를 조회하므로 매매에는 무시됨). 모드와 무관하게 `holdings.txt`의 누적 수익률 계산 기준값으로도 쓰이므로, `paper`/`live`에서 정확한 수익률을 보려면 실제 계좌의 시작 예치금으로 맞춰둘 것. 단 `strategy_mode: rl`은 `rl_state.json`의 `base_equity`를 기준으로 씀 | 10000000.0 |
 | `fee_rate` | 매매수수료 (매수/매도 양쪽) | 0.00015 (0.015%) |
 | `tax_rate` | 증권거래세 (매도 시) | 0.0018 (0.18%) |
 | `max_position_value_fraction` | 한 종목의 총 투입액(원가 기준)이 전체 계좌 가치에서 차지할 수 있는 최대 비율 -- scan은 신규매수/추가매수 상한, focus는 비중확대 목표 상한으로 둘 다 씀 | 0.5 |
@@ -422,6 +422,8 @@ cmake --build build --target portfolio_sim
   수수료는 매도가 기준으로 근사), 미실현손익은 보유 종목별 평가손익과 이미 낸
   매수수수료를 보여줌. 각 항목은 `initial_cash` 대비 %로도 같이 표시되어 "-35% 중
   OO전자 손절이 몇 %, 수수료가 몇 %" 식으로 바로 읽힘.
+  `strategy_mode: rl`은 `rl_state.json`의 `base_date` 이후 거래만 집계하고, 총손익 = 실제 총자산(D+2 예수금 + 평가액) -
+  `base_equity`. 로그로 설명되지 않는 차이는 "기타" 줄에 표시.
 - `trades-YYYY-MM.log`: 체결마다 한 줄씩, 수수료/세금 반영한 순손익 포함. 월별로 파일이
   나뉨(예: `trades-2026-09.log`) -- 파일명이 문자열로도 시간순 정렬되므로 별도 인덱스 없이
   `trades-*.log`를 이름순으로 이어붙이면 전체 이력이 됨.

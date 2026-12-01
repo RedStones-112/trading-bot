@@ -209,7 +209,8 @@ struct RealizedTrade {
 // legs and short holding periods keep the two prices close, so the error is second-order
 // (feeRate x price gap x qty, negligible next to feeRate itself being ~0.015%). This lets
 // the attribution report work on trades.log as it already exists, no format change needed.
-static std::vector<RealizedTrade> loadRealizedTrades() {
+// `since`(YYYY-MM-DD) 이전 거래는 제외, 빈 문자열이면 전부.
+static std::vector<RealizedTrade> loadRealizedTrades(const std::string& since) {
     std::vector<RealizedTrade> result;
     for (auto& path : allTradesLogPaths()) {
         std::ifstream in(path);
@@ -220,6 +221,7 @@ static std::vector<RealizedTrade> loadRealizedTrades() {
             std::string field;
             while (std::getline(ss, field, ',')) fields.push_back(field);
             if (fields.size() < 9 || fields[1] != "SELL") continue;
+            if (fields[0].substr(0, 10) < since) continue;
             try {
                 int qty = std::stoi(fields[4]);
                 double price = std::stod(fields[5]);
@@ -260,8 +262,9 @@ static std::vector<RealizedTrade> loadRealizedTrades() {
 // initial_cash should have been -- printed here so the correct value is a copy-paste away
 // instead of the user digging up the account's real opening balance by hand.
 static void writePerformanceReport(const std::map<std::string, Position>& positionsSnapshot,
-                                    double initialCash, double feeRate, double actualTotalEquity) {
-    auto realized = loadRealizedTrades();
+                                    double initialCash, double feeRate, double actualTotalEquity,
+                                    const std::string& since) {
+    auto realized = loadRealizedTrades(since);
     std::map<std::string, double> grossBySymbol;
     std::map<std::string, std::string> nameByCode;
     double totalFee = 0.0, totalTax = 0.0;
@@ -282,13 +285,19 @@ static void writePerformanceReport(const std::map<std::string, Position>& positi
     }
 
     auto pct = [&](double v) { return initialCash > 0 ? v / initialCash * 100.0 : 0.0; };
-    double totalPnl = realizedNet + unrealizedGrossTotal - unrealizedBuyFeeTotal;
+    double explainedPnl = realizedNet + unrealizedGrossTotal - unrealizedBuyFeeTotal;
+    // rl 모드(since 있음)는 총손익 = 실제 계좌 총자산 - 시작 자산, 로그로 설명 안 되는 차이는 아래 별도 줄로.
+    double totalPnl = since.empty() ? explainedPnl : actualTotalEquity - initialCash;
 
     std::ofstream f("performance_report.txt", std::ios::trunc);
     f << "갱신 시각: " << timestamp() << "\n";
     f << std::fixed << std::setprecision(2);
     f << "총 손익: " << krw(totalPnl) << " (초기예치금 " << krw(initialCash) << " 대비 "
       << pct(totalPnl) << "%)\n";
+    if (!since.empty())
+        f << "집계 시작: " << since << ", 실제 총자산 " << krw(actualTotalEquity) << "\n"
+          << "기타(체결가 차이, 로그 근사 오차 등): " << krw(totalPnl - explainedPnl) << " ("
+          << pct(totalPnl - explainedPnl) << "%)\n";
 
     double impliedInitialCash = actualTotalEquity - totalPnl;
     if (initialCash > 0 && std::abs(impliedInitialCash - initialCash) / initialCash > 0.005) {
@@ -338,8 +347,20 @@ static void writePerformanceReport(const std::map<std::string, Position>& positi
 // performance_report.txt (see writePerformanceReport above) is written on the same
 // cadence, breaking that overall 수익률 down into where it actually came from.
 static void statusWriterLoop(SharedState* shared, std::atomic<bool>* stop, double initialCash,
-                              double feeRate) {
+                              double feeRate, bool rlMode) {
+    std::string since; // rl 모드: rl_state.json의 base_date/base_equity부터 집계(그 전 로그는 만료된 이전 계좌)
     while (!stop->load()) {
+        if (rlMode) {
+            try {
+                std::ifstream sf("rl_state.json");
+                json st = json::parse(sf);
+                double base = st.at("base_equity").get<double>();
+                since = st.at("base_date").get<std::string>();
+                initialCash = base;
+            } catch (const std::exception&) {
+                // 파일이 없거나 저장 중 -- 직전 값 유지
+            }
+        }
         std::map<std::string, Position> positionsSnapshot;
         double totalEquity = 0.0;
         {
@@ -373,7 +394,7 @@ static void statusWriterLoop(SharedState* shared, std::atomic<bool>* stop, doubl
             f << "누적 수익률: " << std::fixed << std::setprecision(2) << profitPct << "%\n";
             positionsSnapshot = shared->positions;
         }
-        writePerformanceReport(positionsSnapshot, initialCash, feeRate, totalEquity);
+        writePerformanceReport(positionsSnapshot, initialCash, feeRate, totalEquity, since);
         std::this_thread::sleep_for(std::chrono::seconds(5));
     }
 }
@@ -696,6 +717,8 @@ int main() {
                 p.qty = h.qty;
                 p.avgBuyPrice = h.avgBuyPrice;
                 p.lastKnownPrice = h.avgBuyPrice;
+                // rl은 15:22 보고 전까지 현재가를 안 읽음 -- 평단가로 두면 재시작 뒤 평가손익이 0으로 보임
+                if (strategyMode == "rl" && !bars.empty()) p.lastKnownPrice = bars.back().close;
                 for (auto& bar : bars) p.baseCloses.push_back(bar.close);
                 p.baseBars = bars;
                 { std::lock_guard<std::mutex> lock(shared.mtx); shared.positions[h.code] = p; }
@@ -705,7 +728,7 @@ int main() {
     }
 
     try {
-        double startCash = client->getBuyableCash();
+        double startCash = strategyMode == "rl" ? client->getAccountCash() : client->getBuyableCash();
         std::lock_guard<std::mutex> lock(shared.mtx);
         shared.cash = startCash;
     } catch (const std::exception&) {
@@ -713,7 +736,8 @@ int main() {
     }
 
     std::atomic<bool> stopStatusWriter{false};
-    std::thread statusThread(statusWriterLoop, &shared, &stopStatusWriter, initialCash, feeRate);
+    std::thread statusThread(statusWriterLoop, &shared, &stopStatusWriter, initialCash, feeRate,
+                             strategyMode == "rl");
 
     // Only paper/live actually submit orders to KIS, which rejects everything outside
     // regular hours ("모의투자 장종료 입니다") -- gate on it so a closed market doesn't
@@ -964,7 +988,7 @@ int main() {
             }
             shared.positions = fresh;
         }
-        cash = client->getBuyableCash();
+        cash = client->getAccountCash(); // 주문가능금액(99.5%)이 아니라 실제 예수금
         std::this_thread::sleep_for(apiPause);
         std::vector<Position> snap;
         { std::lock_guard<std::mutex> lock(shared.mtx); shared.cash = cash;

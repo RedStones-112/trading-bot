@@ -255,6 +255,20 @@ double KisClient::getBuyableCash() {
     return std::stod(j.at("output").value("ord_psbl_cash", "0"));
 }
 
+double KisClient::getAccountCash() {
+    // prvs_rcdl_excc_amt = D+2 예수금(결제 전 매매까지 반영). dnca_tot_amt는 결제 전 매매가 빠져 있음.
+    std::string query = "CANO=" + cano_ + "&ACNT_PRDT_CD=" + acntPrdtCd_ +
+                         "&AFHR_FLPR_YN=N&OFL_YN=&INQR_DVSN=02&UNPR_DVSN=01"
+                         "&FUND_STTL_ICLD_YN=N&FNCG_AMT_AUTO_RDPT_YN=N&PRCS_DVSN=00"
+                         "&CTX_AREA_FK100=&CTX_AREA_NK100=";
+    auto body = request("/uapi/domestic-stock/v1/trading/inquire-balance", "GET",
+                        paper_ ? "VTTC8434R" : "TTTC8434R", query, true);
+    auto j = json::parse(body);
+    if (j.value("rt_cd", "1") != "0")
+        throw std::runtime_error("balance query rejected: " + j.value("msg_cd", "") + " " + j.value("msg1", body));
+    return std::stod(j.at("output2").at(0).at("prvs_rcdl_excc_amt").get<std::string>());
+}
+
 std::vector<HeldStock> KisClient::getHoldings() {
     // 잔고조회 -- lists everything currently held in the account, independent of
     // whatever this process remembers locally. Used at startup to recover positions

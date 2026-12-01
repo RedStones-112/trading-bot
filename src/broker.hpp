@@ -85,6 +85,10 @@ public:
     // paper/live (KIS account balance); a locally-tracked virtual balance for mock/sim.
     virtual double getBuyableCash() = 0;
 
+    // 계좌에 실제로 있는 현금(D+2 예수금) -- 총자산 계산용. KIS 주문가능금액은 실제 예수금의
+    // 99.5%로 나와서(2026-12-01 확인) 총자산에 쓰면 현금만큼 과소 계산됨. 주문 수량 계산엔 getBuyableCash().
+    virtual double getAccountCash() { return getBuyableCash(); }
+
     // Stocks already held in the account right now (매입평균가 included), so the caller
     // can rebuild its in-memory position state after a restart. Real for paper/live;
     // always empty for mock/sim (their "account" is just this process's memory, so a
