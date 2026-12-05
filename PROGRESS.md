@@ -3570,3 +3570,71 @@ portfolio_sim` 전부 클린 빌드 + `test_strategy.exe` 전체 통과를 직�
 - 재학습: `rl_tops_extra.json`(순위일 2026-11-30, 학습 집합 밖 4종목) 미처리 상태 유지 -- 재수집(`rl/collect_kr_cap.py`) + 재학습은
   사용자가 인터랙티브 세션에서 결정.
 - 카카오 알림: 코드 변경 없는 날이라 미전송.
+
+## 전진 모의검증 중간 점검 + swing_paper 상태 저장 오류 수정 (2026-12-04, 인터랙티브 세션)
+
+- night_paper(4거래일, 11-30~12-03): 대표 누적 +3.92%(공격 +4.39%, 수동 +3.13%, 매수 체결률 79%) vs 같은 날 코스피 +5.69%.
+  판정은 40거래일부터.
+- swing_paper: 12-02부터 매일 `save_state`가 `TypeError: Object of type float32`로 실패 -> `state.json`이 12-01에 멈춰 매일 12-01부터
+  재정산하고 있었음(계획 파일은 매일 정상 저장). 정산 값: 11-30 -0.11%(매수 비용) -> 12-03 평가 10,172,045원(+1.72%), 4일 매도 0.
+  같은 날 12-01 정산이 +0.93%(12-02 실행)와 +0.66%(12-03 이후)로 달라짐 -- 그날 일봉 소스(FDR 보충 vs marcap) 차이로 추정, 미확인.
+- 수정: `save_state`에 `default=float`(float32 직렬화). 오늘 재실행은 안 함(12-04 계획을 장 마감 후 데이터로 덮어쓸 수 있어서) --
+  다음 평일 08:20 실행이 남은 계획 파일로 12-01~12-04를 정산하고 저장할 것. 확인 필요.
+
+## 라즈베리파이 설치: 미국 exp8r 실행기 + pi_collector, PC가 매일 데이터 가져가기 (2026-12-05, 인터랙티브 세션)
+
+- SD카드(29.7GB, 2020 Raspbian Buster 32비트)를 사용자 확인 후 지우고 Raspberry Pi OS Lite 64비트(Trixie, 2026-12-04, sha256 확인)로 새로 씀.
+  - 첫 시도는 Windows가 이동식 디스크 전체를 볼륨(E:)으로 잡고 있어 본문 쓰기가 **오류 없이 무시됨**(파티션 표만 반영, 되읽기로 발견).
+    볼륨 잠금(FSCTL_LOCK_VOLUME) + 마운트 해제 후 다시 써서 되읽기 대조 불일치 0. 원시 디스크 쓰기는 반드시 되읽어 확인할 것.
+  - 첫 부팅 설정은 cloud-init(`user-data`): 호스트 `tradingpi`, 계정 `trader`(sudo), SSH는 PC 키 `~/.ssh/id_ed25519_pi`만, 시간대 Asia/Seoul, eth0 DHCP.
+- 파이: Pi 4 4GB, 유선 `172.30.1.11`(DHCP -- 공유기 고정 권장, Windows에서 `tradingpi.local` 조회 안 됨). 저장소 `~/trading-bot`.
+  - 미국 실행기: `deploy/raspberrypi/setup.sh`, `config.json`(PC의 모의 키, 600). `check.sh` 정상: 국내/해외 잔고, 주문가능 $100,000,
+    드라이런 12-04 종가 기준 매수 203건 $57,784(300종목 정수주 한계). **cron은 미등록**(첫 주문/종목 수는 사용자 결정 대기).
+  - pi_collector: venv `~/pi_collector_venv`, 설정 `pi_collector/config.json`(600, `data_dir` `~/pi_data`, 토큰 `~/.pi_collector_token.json`,
+    PC night_paper와 키 공유라 `yield_windows`에 08:58~09:01/15:16~15:21/15:35~15:45 추가, `after_close_at` 15:45, push 설정 없음).
+    `once` 5/5 정상. cron 평일 08:40 `collector.py run` -> `~/pi_collect.log`(5MB 넘으면 주 1회 회전). 첫 실제 수집 12-07(월).
+- PC: `scripts/pull_pi_data.ps1` + 작업 `TradingBot-PiPull`(매일 17:30/21:00, `run_hidden.vbs`) -- 파이의 `.complete` 날짜 폴더를 scp로
+  `rl/data/pi/<날짜>`에 받아 파일 크기 대조 후 파이 쪽 삭제(파이 저장공간 확보). IP가 바뀌면 라즈베리파이 MAC 앞자리로 다시 찾음. 로그 `rl/data/pi/pull.log`.
+  시험 폴더로 가져오기/삭제까지 확인. PowerShell 5.1은 BOM 없는 UTF-8 한글을 깨뜨려 파싱 오류 -> 이 스크립트는 BOM 포함으로 저장.
+- 남은 결정: (1) 미국 실행기 cron 등록 여부와 `--max-names`, (2) PC `TradingBot-OrderbookCollect`(같은 키로 같은 일을 함, README상 끄기 권장)
+  끄기 -- 자동 모드에서 거부돼 사용자 확인 필요, (3) 공유기에서 파이 IP 고정.
+
+## 운영을 라즈베리파이 하나로 전환: 국내 RL 파이썬 이식 + 미국 실행기 자동 실행 + 카톡 보낼함 (2026-12-05, 인터랙티브 세션)
+
+- 사용자 지시: 미국 실행기 자동 실행, PC 트레이딩봇은 끄고 파이 하나로, 카톡 출력은 유지(방안 B: PC kakao_bridge 사용,
+  보낼 수 있을 때만 보내고 아니면 보관).
+- **미국 실행기**: 파이 cron 평일 23:40 KST(`install_cron.sh`), 첫 실행 12-07. 종목 수는 기본(300). 미국 23/5 거래(12-06~, 나스닥/NYSE Arca
+  야간 세션)는 정규장 09:30~16:00 ET가 그대로라 변경 없음 -- 실행기는 정규장(23:40 KST = 09:40 EST, 서머타임 10:40 EDT)에만 주문.
+  다음 서머타임 시작 2027-03-14(파이 tzdata, `nyse_calendar.now_et` 둘 다 확인).
+- **국내 RL 이식** `rl/live/kr_bot.py`(C++ rlRebalance/rlReport/rlAlert와 같은 로직, KIS 모의 국내 tr_id도 같음): `tick`(cron 평일 09:05부터
+  20분마다, 그 달 리밸런스 전이고 개장일일 때만), `report`(15:30/15:33/16:50 -- 파이 수집기 15:21 회차(~15:29)와 KIS 호출 안 겹치게, 종가 기준이 됨),
+  `plan`/`status`(점검용, 주문 없음). 휴장일은 삼성전자 당일 1분봉으로 판단(C++은 휴장일에도 보고했음). 상태 파일(`rl_state.json`,
+  `rl_equity.csv`, `trades-2026-12.log`, `rl_tops_extra.json`)은 PC에서 복사해 이어감.
+  - 모델: `np_policy export kc` -> `rl/live/model/kc.npz`(torch 없이 numpy), verify 최대차 5.1e-7. `kr_rl.targets`는 SB3가 없으면 numpy 사용
+    (시드별 [-5,5] 클리핑 후 평균 = SB3와 같음). 12-04 종가 실데이터로 torch/numpy 목표비중 차이 0.
+  - 배분 `whole_shares` = `src/rl_alloc.hpp`: `rl/whole_share.whole`과 무작위 500건 일치.
+  - 파이 점검: 60종목/예수금 359,859원 PC와 일치, 총자산 10,387,309원(12-04 종가), 예행 계획 매도 4/매수 3건(투자비중 98%), 장마감 보고는
+    임시 상태/보낼함으로 시험해 PC와 같은 형식 확인. 실제 첫 보고 12-07 15:30, 첫 리밸런스 2027-01 첫 거래일.
+- **카톡 보낼함** `rl/live/kakao_outbox.py`: 파이는 `~/kakao_outbox/`에 파일로 쌓고, PC 작업 `TradingBot-KakaoRelay`(5분마다 + 로그온 시,
+  `scripts/run_kakao_relay.ps1`, 로그 `rl/data/pi/kakao_relay.log`)가 ssh로 가져가 PC kakao_bridge로 보낸 뒤 파이에서 삭제(실패 시 중단, 순서 유지,
+  10분 넘게 늦으면 작성 시각 표시). 브리지를 LAN에 열지 않은 이유: 인증이 없어 LAN 누구나 내 카톡으로 보낼 수 있음. 시험 메시지 실제 전송 확인(200).
+  `kr_rl.send`는 `bridge_send`(성공 여부 반환)로 분리. 미국 실행기(`paper_trade.py`)도 --execute 결과(휴장일 제외)/오류를 `[미국 RL 모의투자]`로 보냄.
+  12-06 보강: 12-05에 ssh가 한 번 멈춰 120초 TimeoutExpired traceback으로 죽음 -> ServerAliveInterval 5초 + 60초 제한, 시간 초과는
+  "연결 실패"로 기록하고 다음 주기 재시도(파이에도 반영). 파이 enqueue -> PC relay -> 카톡 200, 연결 불가 주소는 exit 1·traceback 없음 확인.
+- PC 작업: `TradingBot-AutoStart`/`AutoStop`/`ClaudeDailyReview`/`OrderbookCollect` 끔(Disabled, 삭제 안 함 -- AutoStart/AutoStop/DailyReview는
+  관리자 권한으로 등록돼 있어 UAC로 처리). 남은 PC 작업: SwingPaper, NightPaper(KIS 키 공유), PiPull, KakaoRelay. **PC가 꺼져 있으면 카톡만 밀리고
+  매매/보고는 파이에서 그대로 진행.**
+- 일일 자동 Claude 세션(ClaudeDailyReview)이 꺼졌으므로 CLAUDE.md의 자동 세션 승인 문단은 현재 쓰이지 않음(문단 자체는 그대로 둠).
+- 파이 코드는 아직 scp로 넣은 상태(파이 작업 트리에 수정/미추적 파일 있음) -- push 후 파이에서 `git checkout -- . && git pull`로 맞출 것.
+
+## 파이 연산량 점검 + 미국 exp8r 실행기 정수주 배분 적용 (2026-12-06, 인터랙티브 세션)
+- **연산량(Pi 4 4GB, 실데이터, 주문 없이)**: 국내 `kr_bot plan` 127초(CPU 23초 -- 대부분 KIS 시세 96건 초당 1건 대기), 최대 메모리 246MB.
+  미국 `paper_trade --force` 드라이런 69초(CPU 45초), 376MB. 온도 49->53℃, 스로틀링 없음(get_throttled=0x0). numpy 정책이라 torch 없이 가벼움 -> 부족하지 않음.
+- **발견**: 미국 드라이런 계획이 $100,000 중 $57,784만 매수 -- 300종목 균등에 가까운 목표(종목당 0.27~0.43%, ~$330)를 `np.floor`로 주식 수로
+  바꿔 주가 중앙 $147인데 비싼 종목이 0주(68/299) + $200 미만 주문 생략. 국내 봇의 "현금 67%" 문제와 같은 구조.
+- **수정(사용자 선택: 정수주 배분)**: `whole_shares`를 `rl/live/kr_bot.py`에서 `rl/live/alloc.py`로 분리(국내/미국 공유, 무작위 500건 분리 전후 출력
+  바이트 동일, 국내 plan 결과 동일). `rl/live/runner.py`가 내림 대신 `whole_shares(cap=2.0, fill=True)` 사용(옵션 `alloc_cap`/`alloc_fill`).
+  안드로이드 앱은 빌드 때 `rl/live/*.py`를 복사하므로 alloc.py 자동 포함.
+- **결과(12-04 종가, 파이 드라이런)**: 매수 280건 $98,976(지정가 +1% 기준, 현금 예비 2%) / 목표 대비 실제 투자 63.5% -> 100%,
+  0주 종목 68 -> 19(주가 > 목표금액 2배), 목표와 편차(|실제-목표| 합/2) 18.1% -> 11.0%, 종목별 실제/목표 최대 1.97배.
+  첫 실제 주문은 12-07(월) 23:40 cron.

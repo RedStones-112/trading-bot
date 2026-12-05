@@ -152,7 +152,8 @@ def load_state(d):
 
 def save_state(state):
     tmp = STATE + ".tmp"
-    json.dump(state, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    with open(tmp, "w", encoding="utf-8") as f:  # 포지션 값이 numpy float32로 섞여 들어옴
+        json.dump(state, f, ensure_ascii=False, indent=1, default=float)
     os.replace(tmp, STATE)
 
 

@@ -79,8 +79,24 @@ def fetch(codes, start):
     return close, vol, ks, [c for c in codes if c not in ok]
 
 
+def policy_actions(obs):
+    """시드별 결정적 행동(행동공간 [-5, 5] 클리핑)의 평균. torch/SB3가 없으면(라즈베리파이) numpy 정책(kc.npz) 사용 --
+    np_policy verify kc로 torch와 최대 차이 5e-7 확인(2026-12-05). 반환: (평균 행동, 모델 이름 목록)."""
+    try:
+        from stable_baselines3 import PPO
+    except ImportError:
+        from rl.live.np_policy import NpPolicy, KC_NPZ
+        npp = NpPolicy(KC_NPZ)
+        o = np.asarray(obs, np.float64)
+        return np.mean([np.clip(npp._one(p, o), -5, 5) for p in npp.p], axis=0), [f"kc.npz({npp.k} seeds)"]
+    paths = sorted(glob.glob(MODELS))
+    if not paths:
+        raise SystemExit(f"모델 없음: {MODELS}")
+    return (np.mean([PPO.load(p, device="cpu").predict(obs, deterministic=True)[0] for p in paths], axis=0),
+            [os.path.basename(p) for p in paths])
+
+
 def targets(holdings_path, out_path):
-    from stable_baselines3 import PPO
     from rl.collect_kr import fix_unadjusted
     from rl.features import from_frames
 
@@ -106,30 +122,27 @@ def targets(holdings_path, out_path):
     feats = d.feats[t - WINDOW + 1:t + 1] * d.elig[t - WINDOW + 1:t + 1][:, :, None]
     obs = np.concatenate([feats.ravel(), w, d.elig[t]]).astype(np.float32)
 
-    paths = sorted(glob.glob(MODELS))
-    if not paths:
-        raise SystemExit(f"모델 없음: {MODELS}")
-    acts = [PPO.load(p, device="cpu").predict(obs, deterministic=True)[0] for p in paths]
+    act, models = policy_actions(obs)
     a = np.zeros(len(tickers) + 1); a[-1] = -2.0
-    a = a + ANCHOR * np.mean(acts, axis=0)
+    a = a + ANCHOR * act
     a[:-1][~elig] = -1e9
     e = np.exp(a - a.max()); tw = e / e.sum()
 
-    res = {"generated": str(today), "asof": str(asof), "models": [os.path.basename(p) for p in paths],
+    res = {"generated": str(today), "asof": str(asof), "models": models,
            "eligible": int(elig.sum()), "fetch_failed": bad, "cash_weight": round(float(tw[-1]), 6),
            "weights": {c: round(float(x), 6) for c, x in zip(tickers, tw[:-1]) if x > 1e-4},
            # 카톡 리밸런스 메시지용 종목명(KIS 모의투자 현재가 API는 종목명을 안 줌)
            "names": {c: uni["names"].get(c, c) for c in tickers}}
     json.dump(res, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"targets asof={asof} eligible={res['eligible']} names={len(res['weights'])} cash={tw[-1]:.3f} "
-          f"failed={len(bad)} models={len(paths)}")
+          f"failed={len(bad)} models={models}")
 
 
-def send(path):
+def bridge_send(msg):
+    """PC의 kakao_bridge로 카톡 "나에게 보내기". 안 떠 있으면 한 번 띄워봄. 성공(200)이면 True."""
     import requests
-    msg = open(path, encoding="utf-8").read().strip()
     if not msg:
-        return
+        return True
 
     def up():
         try:
@@ -148,8 +161,15 @@ def send(path):
     try:
         r = requests.post(BRIDGE + "/send", json={"message": msg}, timeout=120)
         print("kakao", r.status_code)
+        return r.ok
     except Exception as e:
-        print("kakao 실패(무시):", e)
+        print("kakao 실패:", e)
+        return False
+
+
+def send(path):
+    """C++ 봇용: 실패해도 종료코드 0(매매와 무관)."""
+    bridge_send(open(path, encoding="utf-8").read().strip())
 
 
 if __name__ == "__main__":

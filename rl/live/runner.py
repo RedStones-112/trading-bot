@@ -7,7 +7,7 @@ run(cfg, execute, state_dir, ...) 한 번 = 하루치:
     252일 평균 거래대금 상위 300, 학습 때 464종목 안에서) -- 마지막 '완성된' 종가가 직전 거래일이 아니면 중단
  2) KIS: (execute면) 남은 미체결 취소 -> 잔고/주문가능금액
  3) 정책: 시드 3개 평균 결정적 행동 -> 앵커 0.3 softmax 목표비중 (선택: 상위 max_names 종목만 남기고 재정규화)
- 4) 정수 주식수 계획(작은 조정 생략) -> 매도 먼저, 매수 나중(지정가 = 전일종가 ± buffer)
+ 4) 정수 주식수 계획(rl/live/alloc.py 정수주 배분, 작은 조정 생략) -> 매도 먼저, 매수 나중(지정가 = 전일종가 ± buffer)
  5) 로그 JSON 저장(60일 지난 로그 삭제), 요약 문자열 반환(알림용)"""
 import io, json, os, time
 from datetime import datetime, timedelta
@@ -17,6 +17,7 @@ import requests
 
 from rl.features import from_frames
 from rl.live import nyse_calendar as cal
+from rl.live.alloc import whole_shares
 from rl.live.kis_overseas import KisOverseasPaper
 from rl.live.market_data import fetch_kis, fetch_yfinance
 from rl.live.np_policy import NpPolicy
@@ -24,7 +25,8 @@ from rl.live.np_policy import NpPolicy
 HERE = os.path.dirname(os.path.abspath(__file__))
 UNIVERSE = os.path.join(HERE, "universe464.json")
 WINDOW, ANCHOR, TOP_N = 10, 0.3, 300
-DEFAULTS = dict(min_trade_usd=200.0, min_trade_frac=0.25, buffer=0.01, cash_reserve=0.02, max_names=0, years=3)
+DEFAULTS = dict(min_trade_usd=200.0, min_trade_frac=0.25, buffer=0.01, cash_reserve=0.02, max_names=0, years=3,
+                alloc_cap=2.0, alloc_fill=True)
 
 
 def eligibility(close, vol):
@@ -155,7 +157,13 @@ def run(cfg, execute=False, state_dir=None, backend="yfinance", options=None, lo
     tw[:-1][~tradable] = 0.0
     rec["target_top"] = {tickers[i]: round(float(tw[i]), 4) for i in np.argsort(-tw[:-1])[:10]}
 
-    tgt_q = np.floor(tw[:-1] * equity * (1 - o["cash_reserve"]) / np.where(price > 0, price, np.inf))
+    # 정수주 배분(2026-12-06): 그냥 내림하면 종목당 ~$330이라 비싼 종목이 0주 -> 드라이런에서 현금 42% 남음.
+    # 국내 봇과 같은 규칙(rl/live/alloc.py): 목표의 alloc_cap배까지 1주 올림 + 남은 돈을 덜 담긴 종목에 1주씩.
+    ok = np.isfinite(price) & (price > 0)
+    shares = whole_shares({s: float(tw[i]) for i, s in enumerate(tickers) if tw[i] > 0 and ok[i]},
+                          {s: float(price[i]) for i, s in enumerate(tickers) if ok[i]},
+                          equity * (1 - o["cash_reserve"]), float(o["alloc_cap"]), bool(o["alloc_fill"]))
+    tgt_q = np.array([shares.get(s, 0) for s in tickers], float)
     plan = []
     for i, s in enumerate(tickers):
         dq = int(tgt_q[i] - qty[i])

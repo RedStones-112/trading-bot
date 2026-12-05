@@ -232,6 +232,8 @@ libcurl 등 외부 의존성 없음. JSON은 nlohmann/json 헤더 하나만 vend
   `rl_report_minute`(15:20)에 장마감 보고. 리밸런스 직후 매매 목록, 매일 일일/누적 수익률을 카카오톡(kakao_bridge)으로
   보냄(`rl_message.txt`, 파이썬 로그 `rl_python.log`, 상태 `rl_state.json`, 자산 기록 `rl_equity.csv`). 주문이 전부
   거부되면(휴장일 등) 20분 뒤 재시도. 백테스트: 동일비중 월간 리밸런스 수준, 코스피(시총가중)보다는 낮음(PROGRESS.md).
+  **2026-12-05부터 실제 운영은 라즈베리파이의 파이썬 이식판 `rl/live/kr_bot.py`(같은 로직, cron)** -- PC의 C++ rl 모드는 꺼 둠.
+  카톡은 파이 보낼함(`rl/live/kakao_outbox.py`)을 PC 작업 `TradingBot-KakaoRelay`가 가져가 보냄(PC가 꺼져 있으면 보관). `deploy/raspberrypi/README.md` 참고.
 
 ## 준비
 

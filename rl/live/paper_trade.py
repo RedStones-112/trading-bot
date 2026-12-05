@@ -6,7 +6,8 @@
     옵션: --backend yfinance|kis, --max-names N (상위 N종목만), --force (휴장/시간/데이터지연 검사 무시, 점검용)
 
 설정: 저장소 config.json(mode는 반드시 "paper"). 알림(선택): config.json에 "telegram_bot_token", "telegram_chat_id"를
-넣으면 실행 결과/오류를 텔레그램으로 보냄. 실패해도 매매에는 영향 없음."""
+넣으면 실행 결과/오류를 텔레그램으로 보냄. 카톡: --execute 결과(휴장일 제외)/오류를 rl.live.kakao_outbox 보낼함에 넣음
+(PC가 켜져 있을 때 PC kakao_bridge로 전송, 2026-12-05). 실패해도 매매에는 영향 없음."""
 import argparse, os, sys, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -17,7 +18,13 @@ from rl.live.kis_overseas import load_config
 from rl.live.runner import run
 
 
-def notify(cfg, text):
+def notify(cfg, text, kakao=True):
+    if kakao:
+        try:
+            from rl.live.kakao_outbox import enqueue
+            enqueue(text.replace("[모의투자", "[미국 RL 모의투자", 1))
+        except Exception as e:
+            print("카톡 보낼함 실패:", e)
     tok, chat = cfg.get("telegram_bot_token"), cfg.get("telegram_chat_id")
     if not (tok and chat):
         return
@@ -49,7 +56,7 @@ def main():
         r = run(cfg, execute=a.execute, backend=a.backend, options={"max_names": a.max_names},
                 force=a.force, sim_cash=a.sim_cash, log=lambda m: print(m, flush=True))
         if a.execute or r["status"] not in ("dry_run",):
-            notify(cfg, r["summary"])
+            notify(cfg, r["summary"], kakao=a.execute and r["status"] != "holiday")
     except Exception:
         msg = "[모의투자 오류]\n" + traceback.format_exc()[-1500:]
         print(msg)

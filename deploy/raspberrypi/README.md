@@ -1,7 +1,13 @@
 # 라즈베리파이 모의투자 운영 -- 이어서 하기 문서
 
-> 상태(2026-11-24 기준): **파이에는 아직 아무것도 설치 안 함.** PC에서 실행기 코드/설치 스크립트까지 준비 완료,
-> 첫 실제 주문은 사용자 지시로 보류 중. 파이를 가져오면 아래 "설치 순서"부터 진행.
+> 상태(2026-12-05): **설치 완료, 운영 중.** Pi 4 4GB, Raspberry Pi OS Lite 64비트(Trixie), 계정 `trader`, 유선 `172.30.1.11`
+> (PC에서 `ssh -i ~/.ssh/id_ed25519_pi trader@172.30.1.11`, 비밀번호 SSH 로그인 꺼짐). 저장소 `~/trading-bot`, 키는 `config.json`(600).
+> 파이 cron(`crontab -l`):
+> - 미국 exp8r 실행기 평일 23:40 (`rl/live/state/cron.log`)
+> - 국내 RL `rl/live/kr_bot.py` tick 평일 09:05~14:45 20분마다 / report 15:30·15:33·16:50 (`~/kr_bot_cron.log`, `rl_bot.log`)
+> - pi_collector 평일 08:40 (`~/trading-bot/pi_collector/config.json`, venv `~/pi_collector_venv`, 데이터 `~/pi_data`, 로그 `~/pi_collect.log`)
+> PC 작업: `TradingBot-PiPull`(17:30/21:00, 수집 데이터를 `rl/data/pi/`로 가져오고 파이 쪽 삭제), `TradingBot-KakaoRelay`(5분마다,
+> 파이 `~/kakao_outbox`의 카톡을 PC kakao_bridge로 전송 -- PC가 꺼져 있으면 파이에 보관). 경위는 PROGRESS.md 2026-12-05 섹션.
 
 ## 무엇을 돌리나
 

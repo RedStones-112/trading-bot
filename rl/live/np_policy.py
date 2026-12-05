@@ -1,7 +1,7 @@
 """SharedStockPolicy(rl/policy.py)의 결정적 행동을 numpy만으로 계산 -- 라즈베리파이/안드로이드에서 PyTorch 불필요.
 
-    python -m rl.live.np_policy export   # rl/models/exp8r_s*.zip -> rl/live/model/exp8r.npz (PC에서 1회, torch 필요)
-    python -m rl.live.np_policy verify   # torch 결과와 numpy 결과 비교
+    python -m rl.live.np_policy export [exp8r|kc]   # 미국 rl/models/exp8r_s*.zip -> exp8r.npz, 국내 rl/live/model/kc_s*.zip -> kc.npz
+    python -m rl.live.np_policy verify [exp8r|kc]   # torch 결과와 numpy 결과 비교 (둘 다 PC에서, torch 필요)
 
 결정적 행동 = 정책 평균(점수) -> SB3 predict와 같게 행동공간 [-5, 5]로 클리핑. 여러 시드는 평균."""
 import os, sys
@@ -10,6 +10,8 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 NPZ = os.path.join(ROOT, "rl", "live", "model", "exp8r.npz")
 SRC = [os.path.join(ROOT, "rl", "models", f"exp8r_s{s}.zip") for s in range(3)]
+KC_NPZ = os.path.join(ROOT, "rl", "live", "model", "kc.npz")  # 국내 RL(kr_rl.py), 2026-12-05
+KC_SRC = [os.path.join(ROOT, "rl", "live", "model", f"kc_s{s}.zip") for s in range(3)]
 LAYERS = ["per.0", "per.2", "score", "glob.0", "cash"]
 
 
@@ -37,10 +39,10 @@ class NpPolicy:
         return np.clip(np.mean([self._one(p, obs) for p in self.p], 0), -5, 5)
 
 
-def export():
+def export(npz=NPZ, src=SRC):
     from stable_baselines3 import PPO
     out, cfg = {}, None
-    for i, path in enumerate(SRC):
+    for i, path in enumerate(src):
         pol = PPO.load(path, device="cpu").policy
         sc = pol.mlp_extractor
         cfg = (sc.n, sc.f, sc.w, sc.extra)
@@ -48,15 +50,15 @@ def export():
         for l in LAYERS:
             out[f"{i}/{l}.weight"] = sd[f"{l}.weight"].numpy().astype(np.float32)
             out[f"{i}/{l}.bias"] = sd[f"{l}.bias"].numpy().astype(np.float32)
-    os.makedirs(os.path.dirname(NPZ), exist_ok=True)
-    np.savez_compressed(NPZ, cfg=np.array(cfg), k=np.array(len(SRC)), **out)
-    print("saved", NPZ, f"{os.path.getsize(NPZ) / 1024:.0f}KB", "cfg", cfg)
+    os.makedirs(os.path.dirname(npz), exist_ok=True)
+    np.savez_compressed(npz, cfg=np.array(cfg), k=np.array(len(src)), **out)
+    print("saved", npz, f"{os.path.getsize(npz) / 1024:.0f}KB", "cfg", cfg)
 
 
-def verify(n=20):
+def verify(npz=NPZ, src=SRC, n=20):
     from stable_baselines3 import PPO
-    npp = NpPolicy()
-    models = [PPO.load(p, device="cpu") for p in SRC]
+    npp = NpPolicy(npz)
+    models = [PPO.load(p, device="cpu") for p in src]
     rng = np.random.default_rng(0)
     dim = npp.w * npp.n * npp.f + 2 * npp.n + 1 + npp.extra
     worst = 0.0
@@ -69,4 +71,6 @@ def verify(n=20):
 
 
 if __name__ == "__main__":
-    {"export": export, "verify": verify}[sys.argv[1]]()
+    which = sys.argv[2] if len(sys.argv) > 2 else "exp8r"
+    args = (KC_NPZ, KC_SRC) if which == "kc" else (NPZ, SRC)
+    {"export": export, "verify": verify}[sys.argv[1]](*args)
