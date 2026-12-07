@@ -3638,3 +3638,20 @@ portfolio_sim` 전부 클린 빌드 + `test_strategy.exe` 전체 통과를 직�
 - **결과(12-04 종가, 파이 드라이런)**: 매수 280건 $98,976(지정가 +1% 기준, 현금 예비 2%) / 목표 대비 실제 투자 63.5% -> 100%,
   0주 종목 68 -> 19(주가 > 목표금액 2배), 목표와 편차(|실제-목표| 합/2) 18.1% -> 11.0%, 종목별 실제/목표 최대 1.97배.
   첫 실제 주문은 12-07(월) 23:40 cron.
+
+## 12-07 카톡 미수신 원인: OneDrive 되돌림 + 포트 충돌 -> 저장소를 OneDrive 밖으로 이동, 브리지 8766 (2026-12-07, 인터랙티브 세션)
+- **증상**: 12-07 국내 장마감 보고 카톡이 안 옴. 파이는 정상(15:31 보고 생성 -> 보낼함), PC 중계가 실패.
+- **원인 1 -- OneDrive 동기화 충돌**: 저장소가 OneDrive로 동기화되는 바탕화면(`C:\Users\wogur\Desktop` = `OneDrive\Desktop` 정션)에 있었고,
+  12-06 13:13경 OneDrive가 클라우드의 예전(11-26~11-30) 파일로 원래 이름을 덮고 이 PC 최신본을 `*-rds.*`(PC 이름 RDS)로 밀어냄.
+  `.git/refs/heads/master`(-> 0b1f2f5, 11-30)와 index까지 되돌아가 `kr_rl.py`에 `bridge_send`가 없어 중계가 ImportError.
+  kakao_bridge의 `.kakao_token.json`도 같은 식으로 예전 것이 됨. GitHub(원격 master 67bebc9)과 git 객체는 무사.
+  복구: master를 67bebc9로, index 재구성, `*-rds` 최신본(커밋 내용과 동일 확인)으로 원래 파일 교체(예전 파일은 스크래치패드에 백업),
+  남은 `master-rds` 브랜치/원격 추적 ref 삭제. 바탕화면의 다른 프로젝트(papago 등)에도 `-rds` 사본이 있음(손대지 않음).
+- **원인 2 -- 포트 충돌**: 12-07 19:23부터 papago-direct 번역 서버(`pc_server.py`, 기본 포트 8765, 0.0.0.0)가 8765를 차지 -> `/health`는
+  200이라 브리지가 떠 있다고 보고 `/send`가 그 서버로 가서 401("토큰이 맞지 않습니다").
+- **조치(사용자 선택)**: kakao_bridge를 **8766**으로(`kr_rl.BRIDGE`/자동 기동 포트, start_trading_bot.ps1, daily_improvement_prompt.md,
+  CLAUDE.md, 전역 CLAUDE.md). 카톡 재로그인(OAuth) 때는 .env 리다이렉트가 localhost:8765라 그때만 8765로 띄우거나 콘솔 URI 변경.
+  저장소와 kakao_bridge를 **`C:\Users\wogur\project\`로 이동**(robocopy, 실패 0), 작업 스케줄러 8개 모두 새 경로(관리자 작업 3개는 UAC),
+  스크립트의 하드코딩 경로 갱신. 옛 폴더에는 `_MOVED_TO_C_Users_wogur_project.txt`만 남김(확인 후 삭제 가능).
+- **확인**: 12-07 장마감 보고 21:39 지연 전송. 새 위치에서 파이 enqueue -> `TradingBot-KakaoRelay` -> 브리지 8766 자동 기동
+  (`C:\Users\wogur\project\kakao_bridge`) -> 카톡 200, 보낼함 비움.

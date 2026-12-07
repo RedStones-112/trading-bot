@@ -18,7 +18,7 @@
 #   Unregister-ScheduledTask -TaskName "TradingBot-ClaudeDailyReview" -Confirm:$false
 
 $ErrorActionPreference = 'Stop'
-$root = "C:\Users\wogur\OneDrive\Desktop\project\trading"
+$root = "C:\Users\wogur\project\trading"
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltinRole]::Administrator)
 if (-not $isAdmin) {

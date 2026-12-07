@@ -6,7 +6,7 @@
       목표비중을 out에 씀. holdings = C++이 쓴 {"cash": 원, "values": {코드: 평가금액}} (정책 입력의 현재 비중).
       오늘(KST) 날짜 행은 장중 미완성 봉이라 버리고 '직전 완성 종가' 기준으로 계산.
   python -m rl.live.kr_rl send --file msg.txt
-      kakao_bridge(127.0.0.1:8765)로 카톡 "나에게 보내기". 안 떠 있으면 한 번 띄워보고, 실패해도 종료코드 0(매매와 무관).
+      kakao_bridge(127.0.0.1:8766)로 카톡 "나에게 보내기". 안 떠 있으면 한 번 띄워보고, 실패해도 종료코드 0(매매와 무관).
 
 종목 집합 = 학습 때 종목(universe_kc100.json, 열 순서 = 모델 종목 순서, 순위일별 상위 목록 "tops" 포함).
 학습 데이터 이후의 새 순위일(매년 11/29 이후 첫 거래일)이 오면 FinanceData/marcap으로 그날 시가총액 상위 100을 다시
@@ -23,8 +23,8 @@ UNIVERSE = os.path.join(HERE, "universe_kc100.json")
 EXTRA_TOPS = "rl_tops_extra.json"  # 학습 이후 새 순위일 결과 캐시(봇 작업 폴더)
 MODELS = os.path.join(HERE, "model", "kc_s*.zip")
 WINDOW, ANCHOR, TOP_N, YEARS = 10, 0.3, 100, 3
-BRIDGE = "http://127.0.0.1:8765"
-BRIDGE_DIR = r"C:\Users\wogur\OneDrive\Desktop\project\kakao_bridge"
+BRIDGE = "http://127.0.0.1:8766"
+BRIDGE_DIR = r"C:\Users\wogur\project\kakao_bridge"
 
 
 def eligibility(close, tops):
@@ -151,7 +151,7 @@ def bridge_send(msg):
             return False
     if not up() and os.path.isdir(BRIDGE_DIR):
         py = os.path.join(BRIDGE_DIR, ".venv", "Scripts", "python.exe")
-        subprocess.Popen([py, "-m", "uvicorn", "app.main:app", "--port", "8765", "--host", "127.0.0.1"],
+        subprocess.Popen([py, "-m", "uvicorn", "app.main:app", "--port", "8766", "--host", "127.0.0.1"],
                          cwd=BRIDGE_DIR, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(15):

@@ -13,7 +13,7 @@
 # gets mangled before it's even written to the log.
 
 $ErrorActionPreference = 'Stop'
-$root = "C:\Users\wogur\OneDrive\Desktop\project\trading"
+$root = "C:\Users\wogur\project\trading"
 $logFile = Join-Path $root "scripts\claude_daily.log"
 $guardFile = Join-Path $root "scripts\.last_claude_review_date"
 $promptFile = Join-Path $root "scripts\daily_improvement_prompt.md"

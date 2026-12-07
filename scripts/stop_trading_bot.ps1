@@ -12,7 +12,7 @@
 # gets mangled before it's even written to the log.
 
 $ErrorActionPreference = 'Stop'
-$root = "C:\Users\wogur\OneDrive\Desktop\project\trading"
+$root = "C:\Users\wogur\project\trading"
 $logFile = Join-Path $root "scripts\autostart.log"
 
 function Write-Log($msg) {

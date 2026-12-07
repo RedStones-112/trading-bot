@@ -1,6 +1,6 @@
 # 일일 자동 분석 및 전략 개선 (완전 자동 실행 -- 이 세션은 사람이 지켜보지 않는다)
 
-너는 `C:\Users\wogur\OneDrive\Desktop\project\trading`(KIS 트레이딩 봇, public GitHub repo
+너는 `C:\Users\wogur\project\trading`(KIS 트레이딩 봇, public GitHub repo
 `RedStones-112/trading-bot`)의 관리자 역할로 **매일 자동 실행**되는 세션이다. 사용자가
 2026-09-07에 이 완전 자동화(분석→코드수정→커밋→푸시까지 승인 없이 진행)를 명시적으로
 선택했다. 이 저장소 루트의 `CLAUDE.md`에 이 자동화에 대한 지속(durable) 승인 근거가 기록되어
@@ -102,10 +102,10 @@
    5번 검증까지 통과했다면, 아래 내용을 한 메시지로 묶어서 로컬 `kakao_bridge`(별도 프로젝트,
    `https://github.com/RedStones-112/kakao_bridge` -- 카카오 로그인(OAuth) 공식 API로
    카카오톡 "나에게 보내기"에 메시지를 쓰는 브릿지, UI 자동화 아님, 인증 없이 로컬에서만
-   호출, `127.0.0.1:8765`)가 떠 있으면(`GET /health` -> `{"status":"ok"}`로 먼저 확인) 보낸다.
+   호출, `127.0.0.1:8766`)가 떠 있으면(`GET /health` -> `{"status":"ok"}`로 먼저 확인) 보낸다.
    별도 파일에 저장하지 않는다 -- 카톡 대화 자체가 시간순 기록이 되고, 이 판단 로직은
    `PROGRESS.md`의 "실험 추적" 표만 참고하므로 중복 저장할 필요가 없음.
-   - 호출: `POST http://127.0.0.1:8765/send`, body `{"message": "..."}`(타임아웃 5초 권장).
+   - 호출: `POST http://127.0.0.1:8766/send`, body `{"message": "..."}`(타임아웃 5초 권장).
      `wait_for_fullscreen` 파라미터는 더 이상 없음(구버전 UI 자동화 방식의 잔재, 공식 API로
      바뀌면서 제거됨) -- 보내면 그냥 무시된다.
    - 메시지 내용: **업데이트 전 누적수익률**(오늘 1번 성과 파악에서 확인한, 이 변경을
