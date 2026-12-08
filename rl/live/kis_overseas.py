@@ -58,7 +58,7 @@ class KisOverseasPaper:
         return j["access_token"]
 
     def _call(self, method, path, tr_id, params=None, body=None, tr_cont=""):
-        for attempt in range(3):
+        for attempt in range(5):
             wait = self.min_interval - (time.time() - self._last)
             if wait > 0: time.sleep(wait)
             h = {"content-type": "application/json; charset=utf-8", "authorization": f"Bearer {self.token}",
@@ -66,8 +66,10 @@ class KisOverseasPaper:
             r = requests.request(method, HOST + path, headers=h, params=params, json=body, timeout=20)
             self._last = time.time()
             j = r.json() if r.content else {}
-            if j.get("msg_cd") == "EGW00201" and attempt < 2:  # 초당 건수 초과 -> 잠시 후 재시도
-                time.sleep(2); continue
+            # 초당 건수 초과(게이트웨이 EGW00201 / 원장 EGW00215)는 KIS가 처리 안 하고 거부한 것이라 재시도해도 중복 주문 없음.
+            # src/kis_client.cpp와 같게 1.5초*n 백오프 최대 5회(2026-12-08 15:30 장마감 보고가 EGW00215 한 번에 실패해 추가).
+            if j.get("msg_cd") in ("EGW00201", "EGW00215") and attempt < 4:
+                time.sleep(1.5 * (attempt + 1)); continue
             if r.status_code != 200 or j.get("rt_cd") not in ("0", None):
                 raise RuntimeError(f"KIS {tr_id} 실패: HTTP {r.status_code} {j.get('msg_cd')} {j.get('msg1')}")
             return j, r.headers.get("tr_cont", "")
