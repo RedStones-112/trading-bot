@@ -6,7 +6,7 @@ import json, os, re, sys, time
 import pandas as pd
 import requests
 
-OUT = "rl/data/minute"
+OUT = os.environ.get("MINUTE_OUT", "rl/data/minute")  # 100종목 백필은 rl/data/minute100 (2026-12-11)
 TOKEN = "rl/data/.kis_token.json"
 PATH = "/uapi/domestic-stock/v1/quotations/inquire-time-dailychartprice"
 
@@ -104,6 +104,13 @@ def trading_days(start, end):
     return [d.strftime("%Y%m%d") for d in ds]
 
 
+def _save(parts, p):
+    """다 쓴 뒤에만 교체 -- 시간창 끝(timeout)에 중간에 끊겨도 parquet가 깨지지 않게."""
+    tmp = p + ".tmp"
+    pd.concat(parts).drop_duplicates("time").sort_values("time").to_parquet(tmp, index=False)
+    os.replace(tmp, p)
+
+
 def collect(codes, start, end):
     k = KIS()
     os.makedirs(OUT, exist_ok=True)
@@ -124,10 +131,10 @@ def collect(codes, start, end):
                 empty += 1
                 if empty >= 5: print(f"  {code} {d} 이전 데이터 없음 -- 중단", flush=True); break
             if (i + 1) % 20 == 0:
-                pd.concat(parts).drop_duplicates("time").sort_values("time").to_parquet(p, index=False)
+                _save(parts, p)
                 print(f"  {code} {i+1}/{len(todo)} ({d}) {time.time()-t0:.0f}s", flush=True)
         if parts:
-            pd.concat(parts).drop_duplicates("time").sort_values("time").to_parquet(p, index=False)
+            _save(parts, p)
         n = len(pd.read_parquet(p)) if os.path.exists(p) else 0
         print(f"{code}: {n}봉 저장", flush=True)
 
@@ -143,7 +150,8 @@ def main():
     else:
         start = sys.argv[3] if len(sys.argv) > 3 else "2025-11-25"
         end = sys.argv[4] if len(sys.argv) > 4 else "2026-11-25"
-        collect(arg.split(","), start, end)
+        codes = open(arg[1:]).read().split() if arg.startswith("@") else arg.split(",")  # @파일 = 공백/줄바꿈 구분 코드 목록
+        collect(codes, start, end)
 
 
 if __name__ == "__main__":
